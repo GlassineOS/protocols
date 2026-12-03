@@ -322,7 +322,7 @@
       <entry name="not_offered" value="4" summary="an unknown kind, a kind the holder did not declare, or one that cannot be done now (restyle without a style maker)"/>
       <entry name="off" value="5" summary="assistance was turned off"/>
       <entry name="no_popup" value="6" summary="a kind that needs the person's accept and no popup or accept came before the round ended"/>
-      <entry name="not_supported" value="7" summary="a correction the ink does not support, or a style no style maker can draw"/>
+      <entry name="not_supported" value="7" summary="a style no style maker can draw"/>
     </enum>
 
     <event name="outcome">
@@ -400,8 +400,9 @@
       <description summary="the person took a suggestion">
         Applies a correct, predict or restyle (a rerank needs none). A restyle sets the
         style on the range as an attribute; later edits of the range are drawn in it without
-        a new accept. Answered with outcome; applied only when current, allowed, and checked
-        (a correction against the ink).
+        a new accept. Answered with outcome; applied only when current and allowed.
+        A correction is applied whether or not the ink fits it; the system stores no sample
+        from one the person's strokes do not fit.
       </description>
       <arg name="round" type="uint"/>
       <arg name="suggestion" type="uint"/>
@@ -477,9 +478,10 @@
       the text, and no answer carries text. Today's implementation may draw the words from the
       person's Autograph font; later one may generate them (GlassineOS/handwriting spec 007).
       The compositor marks whatever comes as made ink. The style maker never sees the field's
-      type or any text but the text to draw. The person's own ink or a reference to their style
-      reaches a style maker only as the person allows (spec 007); this version carries none
-      of it, so a style maker that needs it holds it itself (the handwriting service does).
+      type or any text but the text to draw, and never a sample or any of the person's
+      strokes. Where the person has granted it, it may receive one optional reference to the
+      person's handwriting style (reference): opaque to the protocol and to the style maker,
+      made and kept by the system, and never handed to an app or to the assistant.
 
       A style is opaque to the protocol: an id, a name and the parameters the style maker
       itself declares (type, range, default, label), which the system's own interface can
@@ -572,6 +574,23 @@
       <entry name="paragraph" value="3" summary="lines separated by a newline, up to an empty line"/>
       <entry name="region" value="4" summary="several paragraphs, separated by an empty line"/>
     </enum>
+
+    <event name="reference">
+      <description summary="the person's handwriting style, as an opaque reference">
+        Only when the person has granted this style maker the reference, before the first
+        make and again whenever it changes. bytes: at most 256, to be handed back to the
+        system's own service and to nothing else; the protocol and the style maker give it no
+        meaning. Optional: a style maker works without it, and one that was not granted it
+        never gets it. Sent to no other role and to no app.
+      </description>
+      <arg name="bytes" type="array"/>
+    </event>
+
+    <event name="reference_gone">
+      <description summary="the person withdrew the grant, or the reference no longer exists">
+        Forget the reference; makes after this come without it.
+      </description>
+    </event>
 
     <event name="data_part">
       <description summary="a part of a payload for the next make">
