@@ -281,10 +281,12 @@
         Sent after active and again when the declared styles change, each style then
         its name for the person. The parameters are shown by the system's interface, not
         here; restyle names a style by id and gives parameter values as text. Ids and
-        parameters have no meaning to the protocol.
+        parameters have no meaning to the protocol. scopes: the style's scope_mask (as
+        glassine_style_maker_v1 declares it).
       </description>
       <arg name="id" type="string"/>
       <arg name="name" type="string"/>
+      <arg name="scopes" type="uint"/>
     </event>
 
     <event name="styles_done">
@@ -322,6 +324,7 @@
       <entry name="not_offered" value="4" summary="an unknown kind, a kind the holder did not declare, or one that cannot be done now (restyle without a style maker)"/>
       <entry name="off" value="5" summary="assistance was turned off"/>
       <entry name="no_popup" value="6" summary="a kind that needs the person's accept and no popup or accept came before the round ended"/>
+      <entry name="left" value="8" summary="a rerank the person neither picked nor corrected: not a confirmation of the reading"/>
       <entry name="not_supported" value="7" summary="a style no style maker can draw"/>
     </enum>
 
@@ -379,6 +382,20 @@
       <arg name="reading" type="uint"/>
       <arg name="first" type="uint"/>
       <arg name="count" type="uint"/>
+    </request>
+
+    <request name="mark_close_call">
+      <description summary="the rerank was a close call (proposed, awaiting the user)">
+        For a rerank already suggested: the compositor puts a small mark on the word at a
+        pause, and tapping it opens the round's readings as choices (tapping any word does).
+        Whether a rerank is a close call is the holder's own decision; the protocol carries
+        only this mark and the choices. A rerank without it is silent. Ignored when the
+        region refuses reranking or the person turned the mark off. Picking a choice is
+        reported (outcome accepted for the reranked reading, rejected for another); a rerank
+        left alone is outcome ignored with reason left.
+      </description>
+      <arg name="round" type="uint"/>
+      <arg name="suggestion" type="uint"/>
     </request>
 
     <request name="popup">
@@ -571,9 +588,25 @@
       <entry name="pieces" value="0" summary="parts of words: letters, a dot, a mark"/>
       <entry name="word" value="1" summary="one word"/>
       <entry name="line" value="2" summary="one line: words separated by single spaces"/>
-      <entry name="paragraph" value="3" summary="lines separated by a newline, up to an empty line"/>
-      <entry name="region" value="4" summary="several paragraphs, separated by an empty line"/>
+      <entry name="region" value="3" summary="several lines, separated by newlines"/>
     </enum>
+
+    <enum name="scope_mask" bitfield="true">
+      <description summary="the scopes a style declares, 1 shifted by the scope's value">
+        Not declared: word.
+      </description>
+      <entry name="pieces" value="1"/>
+      <entry name="word" value="2"/>
+      <entry name="line" value="4"/>
+      <entry name="region" value="8"/>
+    </enum>
+
+    <request name="declare_scopes">
+      <description summary="the scopes the style declared last can draw">
+        A bitfield of scope_mask. make is sent for the style in these scopes only.
+      </description>
+      <arg name="scopes" type="uint" enum="scope_mask"/>
+    </request>
 
     <event name="reference">
       <description summary="the person's handwriting style, as an opaque reference">
