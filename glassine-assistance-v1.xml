@@ -385,7 +385,7 @@
     </request>
 
     <request name="mark_close_call">
-      <description summary="the rerank was a close call (proposed, awaiting the user)">
+      <description summary="the rerank was a close call">
         For a rerank already suggested: the compositor puts a small mark on the word at a
         pause, and tapping it opens the round's readings as choices (tapping any word does).
         Whether a rerank is a close call is the holder's own decision; the protocol carries
