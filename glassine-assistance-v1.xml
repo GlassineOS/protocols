@@ -3,7 +3,7 @@
   <copyright>
     SPDX-License-Identifier: GPL-2.0-or-later
   </copyright>
-  <description summary="writing assistance: an assistant role and an style maker role for handwriting regions">
+  <description summary="writing assistance: an assistant role and a style maker role for handwriting regions">
     DRAFT. Nothing implements or consumes this file yet; names, values and limits may change
     without a version bump until the first consumer ships. It then becomes version 1 as it is.
 
@@ -12,9 +12,9 @@
     the compositor hands those readings, with the text before the field, its type and its
     languages, to the one program that holds the assistant role. That program (a dictionary,
     a predictor, a language model: the protocol does not care) answers with suggestions
-    that carry text only: rerank the readings, correct a word, predict the next word, restyle
-    a word's ink. A second role, the style maker, turns text into pieces of ink (strokes or filled shapes) when
-    the person accepts a suggestion that needs ink.
+    that carry text only: rerank the readings, correct a word, predict the next word, put a
+    style on a range of the text. A second role, the style maker, draws text in a style as
+    pieces of ink (strokes or filled shapes).
 
     The compositor stays in charge of everything that touches the person's writing:
     - Who may hold a role is the person's choice (a setting naming one program). The
@@ -31,11 +31,17 @@
       role holder. At a pause the compositor waits at most the round's deadline for a
       rerank, then the recognizer's order stands; a late answer is ignored. A holder that
       is slow, crashed or absent costs nothing but its suggestions.
-    - Ink the style maker made is made ink: marked as such wherever it is kept or passed
-      on, never a sample, never taught to the recognizer or to a generator, and never read
-      again: the text is the region's value and stays authoritative. The person's own
-      strokes stay the region's, unchanged; made ink is only shown in their place, and
-      the person can restore the original (GlassineOS/handwriting spec 007 FR-028).
+    - A style is an attribute of a range of the region's text, like bold: it changes how
+      the range is drawn and nothing else. The region holds the text, the person's own ink
+      and the style names on ranges; the drawn pieces are derived and disposable. Applying or
+      removing a style never changes the text and causes no reading; the style maker
+      gets text and returns pieces only, it cannot change text. Once the person accepted a
+      style, later edits of its range are drawn in it without asking. Removing a style is
+      removing the attribute; the person's own ink is still there.
+    - Ink the style maker drew is made ink: marked as such wherever it is kept or passed
+      on, never a sample, never taught to the recognizer or to a generator, and never read:
+      the text is the region's value and stays authoritative (GlassineOS/handwriting spec
+      007 FR-028).
 
     Versioning: all of it is optional. A client that never binds the manager is not
     affected; a capability that is not announced is not available; a suggestion kind,
@@ -136,7 +142,7 @@
       <entry name="rerank" value="1" summary="the readings in another order: nothing else changes"/>
       <entry name="correct" value="2" summary="replace the given words by the text"/>
       <entry name="predict" value="3" summary="add the text after the reading's last word"/>
-      <entry name="restyle" value="4" summary="the given words' text unchanged, their ink drawn again by the style maker"/>
+      <entry name="restyle" value="4" summary="a style put on the given words as an attribute of that range; the text unchanged"/>
     </enum>
 
     <enum name="data_kind">
@@ -189,10 +195,11 @@
         before and languages data are the field's text before the cursor and its
         languages (the person's own when the app named none). purpose and hints are as in
         glassine_handwriting_v1.set_context. target is a number for the region, kept for as
-        long as the region lives, naming it in restore (and nothing else about it).
+        long as the region lives, naming it in remove_style (and nothing else about it).
         value_serial is the region's value the
         readings were made from. deadline_ms: how long a rerank may take counted from this
-        event; after it the recognizer's order stands (at most 250). The holder may
+        event (a time the compositor measures and sets); after it the recognizer's order
+        stands. The holder may
         suggest the other kinds later, while the round is current (see withdrawn).
         readings: how many follow (0 to 16).
       </description>
@@ -253,24 +260,28 @@
       <arg name="height" type="fixed"/>
     </event>
 
-    <enum name="restore_result">
-      <entry name="restored" value="0"/>
-      <entry name="nothing" value="1" summary="the words hold no styled ink"/>
-      <entry name="unavailable" value="2" summary="the original is not kept (the app did not keep the saved state, or the region is gone)"/>
+    <enum name="remove_result">
+      <entry name="removed" value="0"/>
+      <entry name="nothing" value="1" summary="the range carries no style"/>
+      <entry name="gone" value="2" summary="the region is gone"/>
     </enum>
 
-    <event name="restored">
+    <event name="style_removed">
+      <description summary="the answer to remove_style">
+        As for the range: the text was not changed and nothing was read.
+      </description>
       <arg name="target" type="uint"/>
       <arg name="start" type="uint"/>
       <arg name="length" type="uint"/>
-      <arg name="result" type="uint" enum="restore_result"/>
+      <arg name="result" type="uint" enum="remove_result"/>
     </event>
 
     <event name="style">
       <description summary="a style the style makers declared">
         Sent after active and again when the declared styles change, each style then
         its name for the person. The parameters are shown by the system's interface, not
-        here; restyle names a style by id and gives parameter values as text.
+        here; restyle names a style by id and gives parameter values as text. Ids and
+        parameters have no meaning to the protocol.
       </description>
       <arg name="id" type="string"/>
       <arg name="name" type="string"/>
@@ -308,10 +319,10 @@
       <entry name="stale" value="1" summary="the value moved on, or the person wrote again"/>
       <entry name="late" value="2" summary="a rerank after its deadline"/>
       <entry name="refused" value="3" summary="the region refuses this kind"/>
-      <entry name="not_offered" value="4" summary="an unknown kind, a kind the holder did not declare, or one that cannot be done now (restyle without an style maker)"/>
+      <entry name="not_offered" value="4" summary="an unknown kind, a kind the holder did not declare, or one that cannot be done now (restyle without a style maker)"/>
       <entry name="off" value="5" summary="assistance was turned off"/>
       <entry name="no_popup" value="6" summary="a kind that needs the person's accept and no popup or accept came before the round ended"/>
-      <entry name="not_supported" value="7" summary="a correction the ink does not support, or ink that could not be made"/>
+      <entry name="not_supported" value="7" summary="a correction the ink does not support, or a style no style maker can draw"/>
     </enum>
 
     <event name="outcome">
@@ -352,7 +363,7 @@
         words of that reading it concerns (correct: replaced by the text; restyle: drawn
         again; predict: first is the position after the last word and count 0; rerank:
         both 0). The text is the text data gathered (correct, predict) or the order data
-        (rerank). Restyle has no text; it names a style (style data: one id the style
+        (rerank). Restyle has no text and changes none; it names a style (style data: one id the style
         makers declared, as announced by styles) and the parameters (params data: lines of
         key, a tab, value; keys not named take their defaults). The protocol gives neither a
         meaning. A suggestion with an
@@ -387,8 +398,10 @@
 
     <request name="accept">
       <description summary="the person took a suggestion">
-        Applies a correct, predict or restyle (a rerank needs none). Answered with outcome;
-        applied only when current, allowed, and checked.
+        Applies a correct, predict or restyle (a rerank needs none). A restyle sets the
+        style on the range as an attribute; later edits of the range are drawn in it without
+        a new accept. Answered with outcome; applied only when current, allowed, and checked
+        (a correction against the ink).
       </description>
       <arg name="round" type="uint"/>
       <arg name="suggestion" type="uint"/>
@@ -402,17 +415,14 @@
       <arg name="suggestion" type="uint"/>
     </request>
 
-    <request name="restore">
-      <description summary="the person wants their original ink back">
-        One request for a region: start and length (bytes of the region's value, as
-        word events number them) name the words of the value whose styled ink is to
-        be taken back; the person's original ink is shown again exactly as written and
-        a corrected word's text is the reading's. target is the number begin gave. The
-        region's saved state carries the originals (glassine_region_assist_v1); this works
-        for a piece the saved state still has the original of, which is the person's
-        original and the current style per piece, never a history, and for a region whose
-        app kept the saved state. Answered with restored. The system's own interface
-        (this holder) offers it to the person, never the app.
+    <request name="remove_style">
+      <description summary="the person removes a style">
+        start and length (bytes of the region's value, as word events number them) name the
+        range whose style attribute is removed: the range is shown as before, with the
+        person's own ink exactly as written. The text does not change and nothing is read.
+        target is the number begin gave. The region's saved state carries the style
+        attributes, so this needs no history. Answered with style_removed. The system's own
+        interface (this holder) offers it to the person, never the app.
       </description>
       <arg name="target" type="uint"/>
       <arg name="start" type="uint"/>
@@ -460,19 +470,29 @@
 
   <interface name="glassine_style_maker_v1" version="1">
     <description summary="the style maker role: text and a style in, pieces of ink out">
-      The compositor asks (make) when the person accepted a suggestion that needs ink
-      (correct, predict, restyle) in an app that takes it. The style maker answers with
-      pieces: strokes or filled shapes, each saying which part of the text it stands for.
-      Today's implementation may draw the words from the person's Autograph font; later
-      one may generate them (GlassineOS/handwriting spec 007), or decorate (an initial over
-      several lines). The compositor marks whatever comes as made ink. The style maker
-      never sees the person's strokes, the field's type or any text but the text to write.
+      The compositor asks (make) to draw the text of a styled range: when the person accepted
+      a style, when the text of a styled range changed, when a saved state is loaded, and for
+      words without the person's ink. The style maker answers with pieces only: strokes or
+      filled shapes, each naming the characters of the text it stands for. It cannot change
+      the text, and no answer carries text. Today's implementation may draw the words from the
+      person's Autograph font; later one may generate them (GlassineOS/handwriting spec 007).
+      The compositor marks whatever comes as made ink. The style maker never sees the field's
+      type or any text but the text to draw. The person's own ink or a reference to their style
+      reaches a style maker only as the person allows (spec 007); this version carries none
+      of it, so a style maker that needs it holds it itself (the handwriting service does).
 
       A style is opaque to the protocol: an id, a name and the parameters the style maker
       itself declares (type, range, default, label), which the system's own interface can
-      show. The protocol gives neither the id nor a parameter any meaning. Whether the made
+      show. The protocol gives neither the id nor a parameter any meaning. Whether the drawn
       ink is legible is the style maker's own matter. The text stays the region's value:
-      made ink is never read again.
+      made ink is never read.
+
+      Streaming: the text of a make is complete from the start. The style maker may answer
+      progressively: extent (an estimate) first, then pieces in writing order, then done;
+      or all pieces at once, then done; or failed. The compositor may cancel a serial (an
+      edit of the range does); pieces of a cancelled serial are discarded, and the style
+      maker is not answered after it. Following words do not move until done. Slowness is
+      acceptable; nothing waits for a style maker.
     </description>
 
     <request name="destroy" type="destructor"/>
@@ -563,14 +583,13 @@
     </event>
 
     <event name="make">
-      <description summary="write the text in a style">
+      <description summary="draw the text in a style">
         The text and the chosen parameters gathered (keys not named take their defaults).
         style: one declared id. width and height (wl_fixed, surface units): the box the
         text is meant for, and x_height (wl_fixed) the person's writing size, so the result
-        needs no guess; the made pieces may exceed the box (an initial over several
-        lines): the region decides about clipping and layout. Answer with pieces then done,
-        or failed. A serial the compositor cancels is not answered after it. There is no
-        strength: a style's amount is one of its parameters.
+        needs no guess; the pieces may exceed the box: the region decides about clipping and
+        layout. Answer with extent (optional), pieces, then done, or failed. A serial the
+        compositor cancels is not answered after it.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="scope" type="uint" enum="scope"/>
@@ -611,9 +630,9 @@
 
     <request name="piece">
       <description summary="the gathered points or shape are one piece">
-        start and length (bytes of the text) say what the piece stands for: a whole word,
-        several, or part of one (an i-dot replaced by a drawing stands for the i). The
-        compositor maps that to the person's own strokes, which stay where they are.
+        start and length (bytes of the text of the make) name the characters the piece stands for: a
+        whole word, several, or part of one. The compositor maps them to the range of the
+        region's text. A piece is final once sent.
         x, y, width, height (wl_fixed, box coordinates): the piece's bounds, which may
         exceed the word's box. color: 0 (the start), or an opaque colour as 0xRRGGBB
         with the top byte 0xff; the panel shows it as a grey, a colour panel as it
@@ -630,8 +649,21 @@
       <arg name="color" type="uint"/>
     </request>
 
+    <request name="extent">
+      <description summary="an estimate of the space the drawing will take">
+        Optional, before the first piece, and once at most per serial. width and height
+        (wl_fixed, box units). Only an estimate: following words do not move for it (they move
+        once, at done, by what was drawn).
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
+    </request>
+
     <request name="done">
-      <description summary="all pieces of the serial were sent"/>
+      <description summary="all pieces of the serial were sent">
+        Pieces may have come progressively, in writing order; nothing follows for the serial.
+      </description>
       <arg name="serial" type="uint"/>
     </request>
 
@@ -643,8 +675,8 @@
 
     <request name="failed">
       <description summary="the serial cannot be made">
-        Nothing is applied for the suggestion (outcome ignored, reason not_supported), and
-        the person's own ink stays.
+        Nothing is drawn for the serial: the range is shown as without the style (the person's
+        own ink, or their font), and the text and the person's own ink stay.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="failure" type="uint" enum="failure"/>
@@ -657,9 +689,9 @@
       made ink). The region needs no change to be assisted: its value event carries what
       the person accepted, like any edit (spec 005). The app keeps no undo state: the
       region's saved state (glassine_handwriting_region_v1, the opaque blob the app already
-      stores) carries the person's original ink beside its styled form, for each styled
-      piece the person's original and the current style only, no history; an app that
-      does not keep the blob loses restore, nothing else.
+      stores) carries the text, the person's own ink and the style attributes on ranges, no
+      history and no drawn pieces; an app that does not keep the blob loses the styles,
+      nothing else. Pieces are derived from text and style and drawn again at any time.
     </description>
 
     <request name="destroy" type="destructor"/>
@@ -693,8 +725,7 @@
     </request>
 
     <enum name="data_kind">
-      <entry name="strokes" value="0" summary="stroke numbers, uint32 each: the person's strokes a piece stands for"/>
-      <entry name="shape" value="1" summary="a path, int32 each, as in glassine_handwriting_region_v1.set_word"/>
+      <entry name="shape" value="0" summary="a path, int32 each, as in glassine_handwriting_region_v1.set_word"/>
     </enum>
 
     <event name="points">
@@ -713,18 +744,32 @@
       <arg name="bytes" type="array"/>
     </event>
 
+    <event name="extent">
+      <description summary="an estimate of the space a drawing will take">
+        For the serial, in region coordinates, as the style maker sent it. Only an estimate:
+        the words after the range do not move until settled.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="start" type="uint"/>
+      <arg name="length" type="uint"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
+    </event>
+
     <event name="piece">
       <description summary="a piece of made ink to draw in place of what it stands for">
-        made: a number from 0 per object, never reused. The strokes gathered in strokes
-        data are the person's own that it stands for (an erased piece, or writing over
-        it, acts on those strokes); start and length are the bytes of the value serial's
-        text they are the writing of. The piece is the points just before it (kind
-        stroke) or the shape gathered (kind shape). x, y, width, height (wl_fixed,
-        region coordinates): its bounds, which may exceed the words' box; the region
-        decides about clipping and layout. color as glassine_style_maker_v1.piece. The
-        region's own strokes and value stay as they are. A newer piece for the same
-        strokes replaces the older. Made ink: never a sample, never data about the
-        person's hand, never the region's stroke, never read again.
+        made: a number from 0 per object, never reused. start and length are the bytes of
+        the region's value (at the value serial the app last got) the piece stands for:
+        erasing the piece, or writing onto it, acts on those characters, and the person's own
+        ink stays the region's. The piece is the points just before it (kind stroke) or the
+        shape gathered (kind shape). x, y, width, height (wl_fixed, region coordinates): its
+        bounds, which may exceed the words' box; the region decides about clipping and
+        layout. color as glassine_style_maker_v1.piece. Pieces of one serial come in writing
+        order and may come progressively; the app draws them as they come, but moves the
+        words after the range only at settled. Made ink: never a sample, never data about the
+        person's hand, never the region's stroke, never read.
       </description>
       <arg name="serial" type="uint"/>
       <arg name="made" type="uint"/>
@@ -738,10 +783,27 @@
       <arg name="color" type="uint"/>
     </event>
 
+    <event name="settled">
+      <description summary="the serial is complete">
+        All pieces of the serial were sent; the pieces it replaces are gone (piece_gone,
+        just before) and the words after the range move now, once.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+
+    <event name="discarded">
+      <description summary="the serial is cancelled">
+        An edit of the range, or the style maker failed or left. Drop every piece of the
+        serial, drawn so far; the range stays as it was drawn before.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+
     <event name="piece_gone">
-      <description summary="a piece is no longer shown: the person's own ink is">
-        A restore, or a value that changed those words. The app stops drawing and
-        keeping the piece.
+      <description summary="a piece is no longer shown">
+        The range was drawn again, its style was removed, or its text was erased. The app
+        stops drawing and keeping the piece; where the range carries no style the person's own
+        ink (or their font) is shown.
       </description>
       <arg name="made" type="uint"/>
     </event>
