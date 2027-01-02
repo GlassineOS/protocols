@@ -18,7 +18,7 @@
     watching the frames.
   </description>
 
-  <interface name="glassine_ink_manager_v1" version="5">
+  <interface name="glassine_ink_manager_v1" version="8">
     <request name="destroy" type="destructor"/>
 
     <request name="get_ink_surface">
@@ -53,7 +53,7 @@
     </request>
   </interface>
 
-  <interface name="glassine_ink_surface_v1" version="5">
+  <interface name="glassine_ink_surface_v1" version="8">
     <request name="destroy" type="destructor">
       <description summary="back to the window's default (its per-app setting)"/>
     </request>
@@ -123,6 +123,7 @@
       <entry name="motion" value="2" summary="the commit is one step of a movement the app drives (a drag, a scroll)"/>
       <entry name="flash" value="3" since="5" summary="a page, and the panel is to clear what earlier pages left"/>
       <entry name="ui" value="4" since="5" summary="a part of the app's own controls changed (a menu, a highlight): no page"/>
+      <entry name="follow" value="5" since="6" summary="a step of something that must keep up with the hand, however slowly it moves"/>
     </enum>
 
     <request name="set_content" since="4">
@@ -144,6 +145,11 @@
         first commit without motion arrives on the surface, or when no more
         come.
 
+        follow (since version 6): as motion, for what changes right under a
+        finger or the pen (a smudge, an object carried along). The steps of
+        a motion get slower and finer as it slows down, which suits reading;
+        these stay fast at any speed, and their end never flashes.
+
         (Where the person's settings choose how this app's pages turn, that
         holds for a page and a flash too: a black and white step first, say,
         and the exact greys right behind it.)
@@ -156,7 +162,8 @@
         ui (since version 5): the app's controls changed, not its page: a
         menu opened or closed, a button or a word was highlighted. However
         large, it is no movement, does not count as a page, and brings no
-        full refresh.
+        full refresh. A drawing app says it for the picture that takes over
+        from the pen's ink: its greys then follow as soon as the pen pauses.
 
         none, and every value this version does not know: as without the
         request. A hint is advice: a compositor or panel that cannot follow
@@ -164,9 +171,111 @@
       </description>
       <arg name="content" type="uint" enum="content"/>
     </request>
+
+    <enum name="error" since="6">
+      <entry name="bad_grain" value="0" since="6" summary="grain size or fd size out of range"/>
+    </enum>
+
+    <request name="set_grain" since="6">
+      <description summary="the paper under the ink">
+        Optional: a canvas's paper. Without it every brush draws as before.
+
+        The preview of a darkening ink brush then inks only where the paper is
+        high enough: a dab of coverage c (0..1, with the brush's opacity and
+        ink grey) blackens the pixels whose height is in the top c of the
+        range, and leaves every other pixel as it is. The grain stays with
+        the canvas, not with the brush: going over a spot again finds the
+        same peaks. A mask tip should then hold the smooth shape of the
+        contact, without grain of its own. Erasers and brushes that lighten or
+        replace ignore the paper.
+
+        fd: size*size bytes, row-major in surface orientation, one height
+        for each pixel of the surface's buffer at the output's scale (one
+        panel pixel), 0 the lowest .. 255 the highest. It repeats in both
+        directions. size: a power of two, 16..512; 0: no paper (the default;
+        the fd is ignored). The fd is read at once and closed by the
+        compositor. Takes effect with the compositor's next frame, for
+        strokes that start after it. Changing it costs a copy: change it for
+        another paper or zoom, and use set_grain_origin to move it.
+      </description>
+      <arg name="grain" type="fd"/>
+      <arg name="size" type="uint"/>
+    </request>
+
+    <request name="set_grain_origin" since="6">
+      <description summary="where the paper lies">
+        The point of the surface, in surface coordinates, where the grain's
+        first pixel lies (rounded to a panel pixel); 0,0 by default. An app
+        that scrolls its canvas moves the grain with it. Takes effect as
+        set_grain does.
+      </description>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </request>
+
+    <request name="set_own_swipes" since="6">
+      <description summary="the app has a use for the fingers itself">
+        Optional: a canvas the fingers work on. fingers 3: touches of up to
+        three fingers that begin on this surface go to the app, and the
+        desktop's own three-finger swipes don't start there. A fourth finger
+        makes it the desktop's as ever: the app gets a cancel. 0 (the default)
+        and every other value: all of them are the desktop's.
+
+        It holds for touches that begin after it. The desktop can keep them
+        all the same, above all where nothing else would lead out of a
+        full-screen window: an app must have another way to what it puts on
+        such a swipe. Edge swipes and the two-finger tap stay the desktop's.
+      </description>
+      <arg name="fingers" type="uint"/>
+    </request>
+
+    <event name="touch_strength" since="7">
+      <description summary="how strongly a finger is felt">
+        How strong the touchscreen's signal is under a touch on this surface:
+        0 none .. 65535 the most it can report. It grows as a finger is
+        pressed down and spreads, so it can stand in for pressure, but it is
+        none: what a light and a firm touch give differs between screens and
+        fingers, and only part of the range may ever occur. An app learns it.
+
+        Sent before the wl_touch.frame it belongs to, while a single finger
+        touches. A touchscreen that can't tell sends none.
+      </description>
+      <arg name="id" type="int" summary="the touch, as in wl_touch.down"/>
+      <arg name="strength" type="uint"/>
+    </event>
+
+    <enum name="gesture" bitfield="true" since="8">
+      <entry name="three_fingers" value="1" summary="swipes of three fingers"/>
+      <entry name="two_finger_tap" value="2" summary="the tap of two fingers"/>
+      <entry name="edge_left" value="4" summary="a finger coming in from the output's left edge"/>
+      <entry name="edge_right" value="8" summary="from its right edge"/>
+      <entry name="edge_bottom" value="16" summary="from its bottom edge"/>
+    </enum>
+
+    <request name="set_own_gestures" since="8">
+      <description summary="gestures the app keeps for itself">
+        Optional, and instead of set_own_swipes: the desktop's gestures that
+        don't start on this surface, since the app has a use for them. 0, the
+        default: none; bits this version doesn't know are ignored.
+
+        With three_fingers the touches stay the app's however many land: a
+        thumb or the side of the hand beside the three takes nothing away.
+        The desktop takes the touches (the app gets a cancel) only for a
+        swipe of four fingertips that land together, side by side, and all
+        move the same way. An app should wait with four touches until they
+        have moved further than a swipe before it acts on them.
+
+        The way out stays the desktop's: that swipe of four, and a finger
+        from the top edge. Where the person's settings leave no way out of a
+        full-screen window without what the app asks for, the desktop keeps
+        all of it, so an app must have another way to what it puts on these.
+        It holds for touches that begin after it.
+      </description>
+      <arg name="gestures" type="uint" enum="gesture"/>
+    </request>
   </interface>
 
-  <interface name="glassine_ink_brush_v1" version="5">
+  <interface name="glassine_ink_brush_v1" version="8">
     <description summary="a declarative pen-preview brush">
       Limits (a protocol error past them): tip size 1..64 px, 1..16 variants,
       at most 8 brushes per client in use at once (selected on a surface).
@@ -271,6 +380,35 @@
       <arg name="position_jitter" type="fixed"/>
       <arg name="size_jitter" type="fixed"/>
       <arg name="opacity_jitter" type="fixed"/>
+    </request>
+
+    <request name="set_build_up" since="6">
+      <description summary="going over a spot again darkens it">
+        For an ink brush on a surface with a grain (set_grain), blend darken;
+        elsewhere it does nothing. rate: how much of what is missing up to
+        the limit one pass at full ink adds (0..31.8; 0, the default: none, a
+        spot is as dark as its darkest dab). limit 0..255: how dark repeated
+        passes get; a dab whose own ink is above it still counts in full.
+        Within one stroke: the next one starts from what the app has drawn.
+      </description>
+      <arg name="rate" type="fixed"/>
+      <arg name="limit" type="uint"/>
+    </request>
+
+    <request name="set_tone" since="7">
+      <description summary="how dark the ink leaves paper of each height">
+        For an ink brush on a surface with a grain (set_grain), blend darken;
+        elsewhere it does nothing. fd: exactly 256 bytes, 16 rows of 16. Row
+        r is an ink depth of 17 * r (0..255: the dab's coverage, opacity and
+        pressure, with set_build_up what has built up), column c a paper
+        height of 17 * c; the byte is how dark that comes out, 0 white .. 255
+        black. Between them it is interpolated.
+
+        With it, a compositor that can show greys while the pen moves may
+        draw this brush in greys that match what the app draws after; one
+        that can't ignores it. A bad size is a bad_tip error.
+      </description>
+      <arg name="fd" type="fd"/>
     </request>
   </interface>
 </protocol>
